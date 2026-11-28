@@ -4,8 +4,8 @@ Ohana Link is a small bookmark manager for keeping the links you return to in
 one calm, organized place. Save a URL, file it under a folder (or leave it
 unfiled), and browse everything from a single dashboard.
 
-This project was built for the Assignment 9–10 course work and follows a
-Notion-inspired, light-mode design.
+This project was built for the Assignment 9–10 course work and follows the
+default Next.js visual style: a clean, light, black-and-white interface.
 
 ## Purpose
 

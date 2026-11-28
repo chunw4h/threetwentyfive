@@ -32,7 +32,7 @@ export default function LinkCard({ link }: LinkCardProps) {
     <article className="card card-hover flex h-full flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] bg-[var(--background)] text-base font-semibold text-[var(--text)]">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--hover)] text-base font-semibold text-[var(--text)]">
             {initial}
           </span>
           <div className="min-w-0">
