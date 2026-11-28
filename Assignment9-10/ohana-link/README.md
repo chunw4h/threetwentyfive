@@ -23,7 +23,8 @@ in a clean grid.
 - Create, rename, and delete folders from the sidebar.
 - Keep folder IDs stable when renaming, so links stay associated with the
   correct folder.
-- Persist folders and saved links in the browser with `localStorage`.
+- Persist folders in the browser with `localStorage` and saved links in
+  Supabase.
 - Fall back gracefully when a preview cannot be fetched: the URL is still
   saved with the site domain as the title, an empty description, and no
   thumbnail.
@@ -84,9 +85,11 @@ lib/
 
 ## Data storage
 
-Folders and saved links live in the browser's `localStorage`; there is no
-account system or database. The sample links in `lib/bookmarks.ts` are always
-available and are merged with the links you save.
+Folders live in the browser's `localStorage`; saved links live in a Supabase
+`link` table (id, url, title, description, thumbnail_url, folder_id,
+created_at). There is no account system yet. The sample links in
+`lib/bookmarks.ts` are always available and are merged with the links loaded
+from Supabase.
 
 ## Link preview API
 

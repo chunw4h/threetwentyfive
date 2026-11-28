@@ -1,93 +1,51 @@
+import { createClient } from "@/utils/supabase/client";
 import { bookmarks, type Bookmark } from "./bookmarks";
-import { getDomain, isPrivateHostname, parseHttpUrl } from "./url";
 
-const STORAGE_KEY = "ohana-link-links";
-const CHANGE_EVENT = "ohana-link-links-change";
-
-type LinkState = {
-  links: Bookmark[];
+type LinkRow = {
+  id: number;
+  url: string;
+  title: string | null;
+  description: string | null;
+  thumbnail_url: string | null;
+  folder_id: number | null;
+  created_at: string;
 };
 
-let cachedState: LinkState | null = null;
+let cachedLinks: Bookmark[] = bookmarks;
+const listeners = new Set<() => void>();
+let loadStarted = false;
 
-function normalizeStoredLink(value: unknown): Bookmark | null {
-  if (typeof value !== "object" || value === null) {
-    return null;
-  }
+function notify() {
+  listeners.forEach((listener) => listener());
+}
 
-  const candidate = value as Partial<Bookmark>;
-
-  if (
-    typeof candidate.id !== "string" ||
-    candidate.id.length === 0 ||
-    typeof candidate.title !== "string" ||
-    typeof candidate.url !== "string" ||
-    typeof candidate.description !== "string" ||
-    (candidate.thumbnail !== undefined &&
-      candidate.thumbnail !== null &&
-      typeof candidate.thumbnail !== "string") ||
-    (candidate.folderId !== undefined &&
-      candidate.folderId !== null &&
-      (typeof candidate.folderId !== "number" ||
-        !Number.isInteger(candidate.folderId))) ||
-    !Array.isArray(candidate.tags) ||
-    !candidate.tags.every((tag) => typeof tag === "string")
-  ) {
-    return null;
-  }
-
+function toBookmark(row: LinkRow): Bookmark {
   return {
-    id: candidate.id,
-    title: candidate.title,
-    url: candidate.url,
-    description: candidate.description,
-    thumbnail: candidate.thumbnail ?? null,
-    folderId: candidate.folderId ?? null,
-    tags: candidate.tags,
+    id: String(row.id),
+    title: row.title ?? "",
+    url: row.url,
+    description: row.description ?? "",
+    thumbnail: row.thumbnail_url,
+    folderId: row.folder_id,
+    tags: [],
   };
 }
 
-function readStoredLinks(): Bookmark[] {
-  if (typeof window === "undefined") {
-    return [];
+async function loadLinks() {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("link")
+    .select("*")
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    console.error("Failed to load links:", error.message);
+    loadStarted = false;
+    return;
   }
 
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === null) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
-    return parsed
-      .map(normalizeStoredLink)
-      .filter((link): link is Bookmark => link !== null);
-  } catch {
-    return [];
-  }
-}
-
-function getState(): LinkState {
-  if (typeof window === "undefined") {
-    return { links: bookmarks };
-  }
-
-  if (cachedState === null) {
-    const storedLinks = readStoredLinks();
-    const staticIds = new Set(bookmarks.map((bookmark) => bookmark.id));
-    cachedState = {
-      links: [
-        ...bookmarks,
-        ...storedLinks.filter((link) => !staticIds.has(link.id)),
-      ],
-    };
-  }
-
-  return cachedState;
+  cachedLinks = [...bookmarks, ...(data ?? []).map(toBookmark)];
+  notify();
 }
 
 export function subscribeLinks(onStoreChange: () => void): () => void {
@@ -95,24 +53,20 @@ export function subscribeLinks(onStoreChange: () => void): () => void {
     return () => {};
   }
 
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === STORAGE_KEY) {
-      cachedState = null;
-      onStoreChange();
-    }
-  };
+  listeners.add(onStoreChange);
 
-  window.addEventListener("storage", handleStorage);
-  window.addEventListener(CHANGE_EVENT, onStoreChange);
+  if (!loadStarted) {
+    loadStarted = true;
+    void loadLinks();
+  }
 
   return () => {
-    window.removeEventListener("storage", handleStorage);
-    window.removeEventListener(CHANGE_EVENT, onStoreChange);
+    listeners.delete(onStoreChange);
   };
 }
 
 export function getLinksSnapshot(): Bookmark[] {
-  return getState().links;
+  return cachedLinks;
 }
 
 export function getServerLinksSnapshot(): Bookmark[] {
@@ -127,57 +81,27 @@ export type NewLinkInput = {
   thumbnail: string | null;
 };
 
-function createId(): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
-  ) {
-    return crypto.randomUUID();
-  }
-  return `link-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
+export async function addLink(input: NewLinkInput): Promise<Bookmark | null> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("link")
+    .insert({
+      url: input.url,
+      title: input.title,
+      description: input.description,
+      thumbnail_url: input.thumbnail,
+      folder_id: input.folderId,
+    })
+    .select()
+    .single();
 
-export function addLink(input: NewLinkInput): Bookmark | null {
-  const parsedUrl = parseHttpUrl(input.url);
-  if (
-    parsedUrl === null ||
-    isPrivateHostname(parsedUrl.hostname.replace(/^\[|\]$/g, ""))
-  ) {
+  if (error) {
+    console.error("Failed to save link:", error.message);
     return null;
   }
 
-  const state = getState();
-  const link: Bookmark = {
-    id: createId(),
-    title: input.title.trim() || getDomain(parsedUrl.toString()),
-    url: parsedUrl.toString(),
-    description: input.description.trim(),
-    thumbnail: input.thumbnail?.trim() || null,
-    folderId:
-      input.folderId !== null && Number.isInteger(input.folderId)
-        ? input.folderId
-        : null,
-    tags: [],
-  };
-  const nextState: LinkState = {
-    links: [...state.links, link],
-  };
-
-  cachedState = nextState;
-
-  if (typeof window !== "undefined") {
-    try {
-      const staticIds = new Set(bookmarks.map((bookmark) => bookmark.id));
-      const storedLinks = nextState.links.filter(
-        (item) => !staticIds.has(item.id),
-      );
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(storedLinks));
-    } catch {
-      // Storage can be unavailable; the in-memory state still updates.
-    }
-
-    window.dispatchEvent(new Event(CHANGE_EVENT));
-  }
-
-  return link;
+  const bookmark = toBookmark(data);
+  cachedLinks = [...cachedLinks, bookmark];
+  notify();
+  return bookmark;
 }

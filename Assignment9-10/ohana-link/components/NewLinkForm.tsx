@@ -49,7 +49,7 @@ export default function NewLinkForm() {
     }
 
     const preview = result.status === "ok" ? result.preview : null;
-    const saved = addLink({
+    const saved = await addLink({
       url: parsedUrl.toString(),
       folderId,
       title: preview?.title?.trim() || getDomain(parsedUrl.toString()),
@@ -58,7 +58,7 @@ export default function NewLinkForm() {
     });
 
     if (saved === null) {
-      setError("Enter a public HTTP or HTTPS URL.");
+      setError("Could not save the link. Please try again.");
       setIsSaving(false);
       return;
     }
